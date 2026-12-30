@@ -924,6 +924,7 @@
 <script src="data_z8.js"></script>
 <script src="data_z9.js"></script>
 <script src="data_dilemmas.js"></script>
+<script src="student-name-crypto.js"></script>
 <script>
 (function(){
   "use strict";
@@ -1070,15 +1071,19 @@
     return null;
   }
   function docToObject(doc){ const o={}; const f=doc.fields||{}; for(const k in f) o[k]=fromFirestoreValue(f[k]); return o; }
+  // student names are saved in Firestore only as an "enc1-..." code (see student-name-crypto.js)
+  // and decoded right after reading, so the rest of the app keeps working with the plain name
+  const STUDENT_NAME_FIELDS = ["username"];
 
   async function firestoreGetDoc(uid){
     const token = await ensureFreshToken();
     const res = await fetch(`${FB_FIRESTORE_BASE}/students/${uid}`, { headers: token?{Authorization:`Bearer ${token}`}:{} });
     if(res.status === 404) return null;
     if(!res.ok) throw new Error("firestore get failed: "+res.status);
-    return docToObject(await res.json());
+    return NameCrypto.decryptFields(docToObject(await res.json()), STUDENT_NAME_FIELDS);
   }
   async function firestoreSetDoc(uid, obj){
+    obj = await NameCrypto.encryptFields(obj, STUDENT_NAME_FIELDS);
     const token = await ensureFreshToken();
     const fields = {}; for(const k in obj) fields[k] = toFirestoreValue(obj[k]);
     const mask = Object.keys(obj).map(k=>"updateMask.fieldPaths="+encodeURIComponent(k)).join("&");
@@ -1094,7 +1099,7 @@
     const res = await fetch(`${FB_FIRESTORE_BASE}/students?pageSize=300`);
     if(!res.ok) throw new Error("firestore list failed: "+res.status);
     const data = await res.json();
-    return (data.documents||[]).map(d=>Object.assign({id:d.name.split("/").pop()}, docToObject(d)));
+    return NameCrypto.decryptList((data.documents||[]).map(d=>Object.assign({id:d.name.split("/").pop()}, docToObject(d))), STUDENT_NAME_FIELDS);
   }
 
   async function signUp(username, password){
